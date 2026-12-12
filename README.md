@@ -61,7 +61,7 @@ How it got here:
 |---|---|---|
 | October 2026: OpenCL, software JPEG | about 10 fps | - |
 | OpenCL, hardware JPEG | 30 fps | about 109 % of one core |
-| Now: GLES + dma-buf, hardware JPEG | 30 fps | about 13 % |
+| Now: GLES + dma-buf, hardware JPEG | 30 fps | about 9 % |
 
 The 10 fps limit described in the first version of this README was a userspace
 limit and no longer applies. The old text is kept in
@@ -210,9 +210,7 @@ board runs the same programs, but with an older service layout.
 - `v4l2loopback` gives the camera to one reader at a time, so `camserver` must be
   the only program that opens `/dev/video10`.
 - GPU output still goes through `v4l2loopback`: the producer copies each frame
-  into it, the module makes a second copy for `read()` users (see
-  [v4l2loopback/](v4l2loopback/)), and `camserver` makes a third one into the
-  encoder's buffer.
+  into it, and `camserver` copies it again into the encoder's buffer.
 - The GPU is pinned to 600 MHz while the camera runs. With the default governor
   the processing time varied from 9 to 17 ms and frame intervals were uneven.
 - **Do not `kill -9` `camserver`.** A video engine client that dies in the

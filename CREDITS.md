@@ -43,7 +43,7 @@ Both contain Allwinner BSP code.
 |---|---|
 | Colour correction matrix | Derived from the Raspberry Pi IMX219 tuning in [libcamera](https://github.com/raspberrypi/libcamera) (`imx219.json`, 5716 K entry), blended 80/20 with identity |
 | `v4l2loopback` | [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback): IOhannes m zmölnig, Vasily Levin, Stefan Diewald, Anton Novikov and others |
-| `v4l2loopback` buffer queue fixes | [Pull request #656](https://github.com/v4l2loopback/v4l2loopback/pull/656) by Shih-Yuan Lee (FourDollars), not merged upstream as of December 2026. The module used here is based on it, plus two local changes: `REQBUFS` from a reader leaves the writer's queue alone, and `read()` is served from a frame snapshot |
+| `v4l2loopback` buffer queue fixes | [Pull request #656](https://github.com/v4l2loopback/v4l2loopback/pull/656) by Shih-Yuan Lee (FourDollars), not merged upstream as of December 2026. The module used here is based on it, plus a local change: `REQBUFS` from a reader leaves the writer's queue alone |
 | Hardware JPEG and H.264 | Allwinner CedarC libraries (proprietary, not included) |
 | WebRTC server | [MediaMTX](https://github.com/bluenviron/mediamtx) by aler9 and contributors, MIT License (used as is, not included) |
 | GPU driver | Mesa and Panfrost developers |
