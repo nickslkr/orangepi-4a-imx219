@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Shih-Yuan Lee (FourDollars)" <sylee@canonical.com>
+Date: Mon, 9 Mar 2026 19:19:08 +0800
+Subject: [PATCH 4/6] Preserve bufpos2index mapping in prepare_buffer_queue()
+
+Do not overwrite bufpos2index[] when clearing the output buffer queue.
+The existing mapping (set by buffer_written() during streaming) must be
+preserved so that capture readers can still reference the last written
+frames via sustain_framerate or the timeout mechanism after the output
+queue has been reset.
+
+Only clear the buffer flags and remove the unused exit_prepare_queue_unlock
+label.
+
+Signed-off-by: Shih-Yuan Lee (FourDollars) <sylee@canonical.com>
+---
+ v4l2loopback.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/v4l2loopback.c b/v4l2loopback.c
+index 276159a..f4cea6f 100644
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -1621,14 +1621,15 @@ static void prepare_buffer_queue(struct v4l2_loopback_device *dev, int count)
+ 		list_del_init(&bufd->list_head);
+ 	}
+ 
+-	/* buffers are no longer queued; reset write position tracking */
++	/* Preserve the existing bufpos2index mapping so that capture readers
++	 * can still reference the last written frames after the output queue
++	 * has been cleared (e.g. via sustain_framerate or timeout mechanism).
++	 * Only clear the buffer flags. */
+ 	for (pos = 0; pos < count; ++pos) {
+ 		bufd = &dev->buffers[pos];
+ 		unset_flags(bufd->buffer.flags);
+-		dev->bufpos2index[pos % count] = bufd->buffer.index;
+ 	}
+ 
+-exit_prepare_queue_unlock:
+ 	spin_unlock_bh(&dev->list_lock);
+ }
+ 

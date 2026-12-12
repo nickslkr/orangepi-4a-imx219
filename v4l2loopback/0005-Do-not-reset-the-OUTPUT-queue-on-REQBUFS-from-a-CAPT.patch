@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:23:41 +0200
+Subject: [PATCH 5/6] Do not reset the OUTPUT queue on REQBUFS from a CAPTURE
+ opener
+
+prepare_buffer_queue() rebuilds outbufs_list, which belongs to the OUTPUT
+side. A reader that calls VIDIOC_REQBUFS while a writer is streaming made
+the writer lose its queued buffers. Only do it for OUTPUT.
+---
+ v4l2loopback.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/v4l2loopback.c b/v4l2loopback.c
+index f4cea6f..6b5433a 100644
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -1755,7 +1755,10 @@ static int vidioc_reqbufs(struct file *file, void *fh,
+ 		break;
+ 	default:
+ 		opener->io_method = V4L2L_IO_MMAP;
+-		prepare_buffer_queue(dev, req_count);
++		/* outbufs_list belongs to the OUTPUT queue: REQBUFS from a
++		 * CAPTURE opener must not drop the writer's queued buffers */
++		if (V4L2_TYPE_IS_OUTPUT(reqbuf->type))
++			prepare_buffer_queue(dev, req_count);
+ 		dev->used_buffer_count = opener->buffer_count = req_count;
+ 	}
+ exit_reqbufs_unlock:
