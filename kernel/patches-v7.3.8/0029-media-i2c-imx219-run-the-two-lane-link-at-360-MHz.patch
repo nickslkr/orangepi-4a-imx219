@@ -1,0 +1,130 @@
+From f9088a811c3e1be446f805106cad79818fed0369 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:10:25 +0200
+Subject: [PATCH] media: i2c: imx219: run the two-lane link at 360 MHz
+
+Use a 360 MHz link and a 144 MHz pixel rate for the two-lane modes instead of
+456 and 182.4 MHz, with a default frame length that keeps 1920x1080 at 30 fps.
+Make the D-PHY settle value a load-time parameter (s2p_delay).
+
+This changes the driver for every two-lane imx219 on this kernel. It is meant
+for this board and not for upstream.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../dts/allwinner/sun55i-t527-orangepi-4a.dts  |  2 +-
+ drivers/media/i2c/imx219.c                     | 10 +++++-----
+ .../phy/allwinner/phy-sun55i-a523-mipi-dphy.c  | 18 ++++++++++++++----
+ 3 files changed, 20 insertions(+), 10 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
+index e22e9fc06..7d6b9a9b2 100644
+--- a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
++++ b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
+@@ -262,7 +262,7 @@
+ 			imx219_out: endpoint {
+ 				remote-endpoint = <&mipi2_in_imx219>;
+ 				data-lanes = <1 2>;
+-				link-frequencies = /bits/ 64 <456000000>;
++				link-frequencies = /bits/ 64 <360000000>;
+ 			};
+ 		};
+ 	};
+diff --git a/drivers/media/i2c/imx219.c b/drivers/media/i2c/imx219.c
+index 05717b1e3..d22216b60 100644
+--- a/drivers/media/i2c/imx219.c
++++ b/drivers/media/i2c/imx219.c
+@@ -138,10 +138,10 @@
+ #define IMX219_XCLK_FREQ		24000000
+ 
+ /* Pixel rate is fixed for all the modes */
+-#define IMX219_PIXEL_RATE		182400000
++#define IMX219_PIXEL_RATE		144000000
+ #define IMX219_PIXEL_RATE_4LANE		281600000
+ 
+-#define IMX219_DEFAULT_LINK_FREQ	456000000
++#define IMX219_DEFAULT_LINK_FREQ	360000000
+ #define IMX219_DEFAULT_LINK_FREQ_4LANE_UNSUPPORTED	363000000
+ #define IMX219_DEFAULT_LINK_FREQ_4LANE	364000000
+ 
+@@ -204,9 +204,9 @@ static const struct cci_reg_sequence imx219_2lane_regs[] = {
+ 	{ IMX219_REG_VTSYCK_DIV, 1 },
+ 	{ IMX219_REG_PREPLLCK_VT_DIV, 3 },	/* 0x03 = AUTO set */
+ 	{ IMX219_REG_PREPLLCK_OP_DIV, 3 },	/* 0x03 = AUTO set */
+-	{ IMX219_REG_PLL_VT_MPY, 57 },
++	{ IMX219_REG_PLL_VT_MPY, 45 },
+ 	{ IMX219_REG_OPSYCK_DIV, 1 },
+-	{ IMX219_REG_PLL_OP_MPY, 114 },
++	{ IMX219_REG_PLL_OP_MPY, 90 },
+ 
+ 	/* 2-Lane CSI Mode */
+ 	{ IMX219_REG_CSI_LANE_MODE, IMX219_CSI_2_LANE_MODE },
+@@ -335,7 +335,7 @@ static const struct imx219_mode supported_modes[] = {
+ 		/* 1080P 30fps cropped */
+ 		.width = 1920,
+ 		.height = 1080,
+-		.fll_def = 1763,
++		.fll_def = 1392,
+ 	},
+ 	{
+ 		/* 2x2 binned 60fps mode */
+diff --git a/drivers/phy/allwinner/phy-sun55i-a523-mipi-dphy.c b/drivers/phy/allwinner/phy-sun55i-a523-mipi-dphy.c
+index 2377851e3..379298a51 100644
+--- a/drivers/phy/allwinner/phy-sun55i-a523-mipi-dphy.c
++++ b/drivers/phy/allwinner/phy-sun55i-a523-mipi-dphy.c
+@@ -82,6 +82,10 @@
+  */
+ #define SUN55I_A523_DPHY_S2P_DLY_DEFAULT	0x28
+ 
++static unsigned int s2p_delay = SUN55I_A523_DPHY_S2P_DLY_DEFAULT;
++module_param(s2p_delay, uint, 0444);
++MODULE_PARM_DESC(s2p_delay, "PHY2 HS settle value, default 0x28 (load-time only)");
++
+ struct sun55i_a523_mipi_dphy {
+ 	struct regmap *regs;
+ 	struct regmap *top_regs;
+@@ -110,12 +114,12 @@ sun55i_a523_mipi_dphy_top_power_on(struct sun55i_a523_mipi_dphy *dphy)
+                            SUN55I_A523_DPHY_TOP_TRESCAL_SOFT,
+                            SUN55I_A523_DPHY_TOP_TRESCAL_SOFT);
+ 
+-        regmap_update_bits(dphy->top_regs, SUN55I_A523_DPHY_TOP_CTL_REG,
+-                           SUN55I_A523_DPHY_TOP_RSTN,
+-                           SUN55I_A523_DPHY_TOP_RSTN);
+         regmap_update_bits(dphy->top_regs, SUN55I_A523_DPHY_TOP_CTL_REG,
+                            SUN55I_A523_DPHY_TOP_PWDNZ,
+                            SUN55I_A523_DPHY_TOP_PWDNZ);
++        regmap_update_bits(dphy->top_regs, SUN55I_A523_DPHY_TOP_CTL_REG,
++                           SUN55I_A523_DPHY_TOP_RSTN,
++                           SUN55I_A523_DPHY_TOP_RSTN);
+         regmap_update_bits(dphy->top_regs, SUN55I_A523_DPHY_TOP_CTL_REG,
+                            SUN55I_A523_DPHY_TOP_VREF_EN,
+                            SUN55I_A523_DPHY_TOP_VREF_EN);
+@@ -174,6 +178,8 @@ static int sun55i_a523_mipi_dphy_power_on(struct phy *phy)
+ 	u32 lane_mask = GENMASK(lanes - 1, 0);
+ 	u32 mask;
+ 	u32 value;
++	u32 delay = dphy->id == 2 ? s2p_delay :
++	            SUN55I_A523_DPHY_S2P_DLY_DEFAULT;
+ 
+ 	sun55i_a523_mipi_dphy_top_power_on(dphy);
+ 
+@@ -217,7 +223,7 @@ static int sun55i_a523_mipi_dphy_power_on(struct phy *phy)
+ 			   SUN55I_A523_DPHY_S2P_CTL_DLY,
+ 			   FIELD_PREP(SUN55I_A523_DPHY_S2P_CTL_WIDTH, 3) |
+ 			   FIELD_PREP(SUN55I_A523_DPHY_S2P_CTL_DLY,
+-				      SUN55I_A523_DPHY_S2P_DLY_DEFAULT));
++				      delay));
+ 
+ 	regmap_update_bits(dphy->regs, SUN55I_A523_DPHY_MIPIRX_CTL_REG,
+ 			   SUN55I_A523_DPHY_MIPIRX_SYNC_MODE |
+@@ -292,6 +298,10 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
+ 	resource_size_t offset;
+ 	void __iomem *base;
+ 
++	if (s2p_delay > FIELD_MAX(SUN55I_A523_DPHY_S2P_CTL_DLY))
++	        return dev_err_probe(&pdev->dev, -EINVAL,
++	                             "s2p_delay out of range: %u\n", s2p_delay);
++
+ 	dphy = devm_kzalloc(&pdev->dev, sizeof(*dphy), GFP_KERNEL);
+ 	if (!dphy)
+ 		return -ENOMEM;

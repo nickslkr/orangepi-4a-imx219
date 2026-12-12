@@ -1,0 +1,26 @@
+From fe36eab178988b08a57626fa8b5d8f35ad1473d7 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:45:39 +0000
+Subject: [PATCH] arm64: dts: orangepi-4a: run eMMC without HS200
+
+HS200 hangs the board; keep the mode that is known to work until HS200 is validated with the fixed mmc2 clock parents.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
+index 7d6b9a9b2..03143e53f 100644
+--- a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
++++ b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a.dts
+@@ -317,8 +317,7 @@
+ &mmc2 {
+ 	bus-width = <8>;
+ 	cap-mmc-hw-reset;
+-	mmc-ddr-1_8v;
+-	mmc-hs200-1_8v;
++	max-frequency = <52000000>;
+ 	non-removable;
+ 	vmmc-supply = <&reg_cldo3>;
+ 	vqmmc-supply = <&reg_cldo1>;

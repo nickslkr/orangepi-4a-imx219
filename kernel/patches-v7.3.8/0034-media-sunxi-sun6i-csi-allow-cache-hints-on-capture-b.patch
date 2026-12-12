@@ -1,0 +1,24 @@
+From 770fc309d8bdf06303e74fbb6062fb9f0c052daa Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:10:39 +0200
+Subject: [PATCH] media: sunxi: sun6i-csi: allow cache hints on capture buffers
+
+Userspace can then ask for cacheable buffers. The default does not change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_capture.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_capture.c b/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_capture.c
+index b4fe0a61a..20be5ab75 100644
+--- a/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_capture.c
++++ b/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_capture.c
+@@ -1062,6 +1062,7 @@ int sun6i_csi_capture_setup(struct sun6i_csi_device *csi_dev)
+ 
+ 	queue->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+ 	queue->io_modes = VB2_MMAP | VB2_DMABUF;
++	queue->allow_cache_hints = 1;
+ 	queue->buf_struct_size = sizeof(struct sun6i_csi_buffer);
+ 	queue->ops = &sun6i_csi_capture_queue_ops;
+ 	queue->mem_ops = &vb2_dma_contig_memops;

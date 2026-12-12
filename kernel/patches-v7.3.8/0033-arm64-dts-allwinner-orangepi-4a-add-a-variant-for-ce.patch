@@ -1,0 +1,100 @@
+From f7fdaf906012d832c15da326e35b2b225a6c329b Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Juan=20Manuel=20L=C3=B3pez=20Carrillo?=
+ <juanmanuellopezcarrillo@gmail.com>
+Date: Sat, 12 Dec 2026 13:10:37 +0200
+Subject: [PATCH] arm64: dts: allwinner: orangepi-4a: add a variant for
+ cedar-ve
+
+Describe the video engine for the cedar-ve driver: register windows, IOMMU
+masters, and the NVMEM cells for the chip ID and speed bin. The base board
+file keeps the mainline description, which cedar-ve cannot use.
+
+Origin: https://github.com/ut-slayer/orangepi-4a-mainline/blob/main/patches, patch 0087 and the board file
+[Nick Sl: reduced to an overlay-style board file on top of the base DTS, IOMMU bypass mask added]
+---
+ arch/arm64/boot/dts/allwinner/Makefile        |  3 +-
+ .../arm64/boot/dts/allwinner/sun55i-a523.dtsi |  3 +-
+ .../sun55i-t527-orangepi-4a-cedarc.dts        | 41 +++++++++++++++++++
+ 3 files changed, 45 insertions(+), 2 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a-cedarc.dts
+
+diff --git a/arch/arm64/boot/dts/allwinner/Makefile b/arch/arm64/boot/dts/allwinner/Makefile
+index 81532545e..c0f4222d5 100644
+--- a/arch/arm64/boot/dts/allwinner/Makefile
++++ b/arch/arm64/boot/dts/allwinner/Makefile
+@@ -143,4 +143,5 @@ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a64-olinuxino-1Ge4GW.dtb
+ 
+ 
+ # Added by Armbian autopatcher for DT overlay
+-subdir-y       := $(dts-dirs) overlay
+\ No newline at end of file
++subdir-y       := $(dts-dirs) overlay
++dtb-$(CONFIG_ARCH_SUNXI) += sun55i-t527-orangepi-4a-cedarc.dtb
+diff --git a/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi b/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
+index 9fc882eb2..fcf3c0ba3 100644
+--- a/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
++++ b/arch/arm64/boot/dts/allwinner/sun55i-a523.dtsi
+@@ -352,7 +352,7 @@
+ 			#phy-cells = <0>;
+ 		};
+ 
+-		video-codec@1c0e000 {
++		ve: video-codec@1c0e000 {
+ 			compatible = "allwinner,sun55i-a523-video-engine";
+ 			reg = <0x01c0e000 0x2000>;
+ 			interrupts = <GIC_SPI 120 IRQ_TYPE_LEVEL_HIGH>;
+@@ -360,6 +360,7 @@
+ 				 <&ccu CLK_MBUS_VE>;
+ 			clock-names = "ahb", "mod", "ram";
+ 			resets = <&ccu RST_BUS_VE>;
++			power-domains = <&pck600 PD_VE>;
+ /*
+ 			 * Minimal bring-up: no iommus/allwinner,sram. The driver
+ 			 * marks this variant quirk_no_sram and skips the SRAM
+diff --git a/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a-cedarc.dts b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a-cedarc.dts
+new file mode 100644
+index 000000000..287f2d484
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun55i-t527-orangepi-4a-cedarc.dts
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
++/*
++ * Orange Pi 4A with the CedarC video engine driver (cedar-ve).
++ * This is the DTB used on the board; everything else comes from the base DTS.
++ */
++
++#include "sun55i-t527-orangepi-4a.dts"
++
++/* Enable translation for VE0 and VE1 (masters 2 and 3). */
++&iommu {
++    allwinner,bypass-mask = <0x73>;
++};
++
++/* NVMEM cells required by cedar-ve. */
++&sid {
++    cedarc_chipid: chipid@0 {
++        reg = <0x0 0x4>;
++    };
++
++    cedarc_ve_dvfs: ve-dvfs@48 {
++        reg = <0x48 0x4>;
++    };
++};
++
++/* Bind the existing Video Engine to CedarC instead of sunxi-venc. */
++&ve {
++    compatible = "allwinner,sunxi-cedar-ve";
++
++    reg = <0x01c0e000 0x1000>,
++          <0x03000000 0x10>;
++
++    clock-names = "bus_ve", "ve", "mbus_ve";
++    reset-names = "reset_ve";
++
++    iommus = <&iommu 2 0>,
++             <&iommu 3 0>;
++
++    nvmem-cells = <&cedarc_chipid>,
++                  <&cedarc_ve_dvfs>;
++    nvmem-cell-names = "chipid", "ve-dvfs";
++};

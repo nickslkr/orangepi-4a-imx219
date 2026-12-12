@@ -1,0 +1,81 @@
+From 47b195187da853dbf5161e281e0412f6ea8064d3 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:10:27 +0200
+Subject: [PATCH] iommu: sun50i: allow a per-board master bypass mask
+
+Let the A523 masters bypass translation by default, and let the device tree
+choose the mask with "allwinner,bypass-mask". The video engine needs
+translation, the camera runs without it. The reset line becomes optional.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/iommu/sun50i-iommu.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/iommu/sun50i-iommu.c b/drivers/iommu/sun50i-iommu.c
+index 4d178ab21..387c2e224 100644
+--- a/drivers/iommu/sun50i-iommu.c
++++ b/drivers/iommu/sun50i-iommu.c
+@@ -106,6 +106,7 @@
+ 
+ struct sun50i_iommu_variant {
+ 	u32 tlb_prefetch;
++	u32 bypass_val;
+ };
+ 
+ struct sun50i_iommu {
+@@ -115,6 +116,7 @@ struct sun50i_iommu {
+ 	spinlock_t iommu_lock;
+ 
+ 	const struct sun50i_iommu_variant *variant;
++    u32 bypass_val;
+ 
+ 	struct device *dev;
+ 	void __iomem *base;
+@@ -477,7 +479,7 @@ static int sun50i_iommu_enable(struct sun50i_iommu *iommu)
+ 	iommu_write(iommu, IOMMU_TTB_REG, sun50i_domain->dt_dma);
+ 	iommu_write(iommu, IOMMU_TLB_PREFETCH_REG,
+ 		    iommu->variant->tlb_prefetch);
+-	iommu_write(iommu, IOMMU_BYPASS_REG, 0);
++	iommu_write(iommu, IOMMU_BYPASS_REG, iommu->bypass_val);
+ 	iommu_write(iommu, IOMMU_INT_ENABLE_REG, IOMMU_INT_MASK);
+ 	iommu_write(iommu, IOMMU_DM_AUT_CTRL_REG(SUN50I_IOMMU_ACI_NONE),
+ 		    IOMMU_DM_AUT_CTRL_RD_UNAVAIL(SUN50I_IOMMU_ACI_NONE, 0) |
+@@ -1034,6 +1036,20 @@ static int sun50i_iommu_probe(struct platform_device *pdev)
+ 	platform_set_drvdata(pdev, iommu);
+ 	iommu->dev = &pdev->dev;
+ 	iommu->variant = device_get_match_data(&pdev->dev);
++    iommu->bypass_val = iommu->variant->bypass_val;
++
++    if (!of_property_read_u32(pdev->dev.of_node,
++                              "allwinner,bypass-mask",
++                              &iommu->bypass_val)) {
++        if (iommu->bypass_val & ~GENMASK(6, 0)) {
++            dev_err(&pdev->dev, "Invalid IOMMU bypass mask: 0x%x\n",
++                    iommu->bypass_val);
++            return -EINVAL;
++        }
++    }
++
++    dev_info(&pdev->dev, "IOMMU bypass mask: 0x%02x\n",
++             iommu->bypass_val);
+ 
+ 	iommu->pt_pool = kmem_cache_create(dev_name(&pdev->dev),
+ 					   PT_SIZE, PT_SIZE,
+@@ -1061,7 +1077,7 @@ static int sun50i_iommu_probe(struct platform_device *pdev)
+ 		goto err_free_cache;
+ 	}
+ 
+-	iommu->reset = devm_reset_control_get(&pdev->dev, NULL);
++	iommu->reset = devm_reset_control_get_optional(&pdev->dev, NULL);
+ 	if (IS_ERR(iommu->reset)) {
+ 		dev_err(&pdev->dev, "Couldn't get our reset line.\n");
+ 		ret = PTR_ERR(iommu->reset);
+@@ -1114,6 +1130,7 @@ static const struct sun50i_iommu_variant sun50i_h6_variant = {
+  * the likely subject of the vendor's debugging.
+  */
+ static const struct sun50i_iommu_variant sun55i_a523_variant = {
++	.bypass_val = 0x7f,
+ 	.tlb_prefetch = IOMMU_TLB_PREFETCH_MASTER_ENABLE(0) |
+ 			IOMMU_TLB_PREFETCH_MASTER_ENABLE(1) |
+ 			IOMMU_TLB_PREFETCH_MASTER_ENABLE(2) |

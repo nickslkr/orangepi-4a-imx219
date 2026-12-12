@@ -1,0 +1,38 @@
+From 99a9fbebb71a4ce9d01201da4b63fdae4d405e03 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:10:29 +0200
+Subject: [PATCH] iommu: sun50i: accept physical addresses in upper DRAM
+
+DRAM starts at 0x40000000 and the interconnect wraps addresses, so 4 GiB
+boards have valid memory above the 32-bit limit. sun50i_mk_pte() already folds
+these addresses: check against the end of DRAM instead.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/iommu/sun50i-iommu.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/iommu/sun50i-iommu.c b/drivers/iommu/sun50i-iommu.c
+index 387c2e224..48a26cd79 100644
+--- a/drivers/iommu/sun50i-iommu.c
++++ b/drivers/iommu/sun50i-iommu.c
+@@ -629,11 +629,16 @@ static int sun50i_iommu_map(struct iommu_domain *domain, unsigned long iova,
+ 	u32 *page_table, *pte_addr;
+ 	int ret = 0;
+ 
+-	/* the IOMMU can only handle 32-bit addresses, both input and output */
+-	if ((uint64_t)paddr >> 32) {
++	/*
++	 * The IOMMU uses a 32-bit bus address space. On Allwinner systems
++	 * with DRAM at 0x40000000, upper DRAM can be accessed through the
++	 * interconnect's address wraparound. sun50i_mk_pte() already folds
++	 * these physical addresses into the low 32 bits.
++	 */
++	if ((uint64_t)paddr >= SUN50I_IOMMU_DRAM_BASE + SZ_4G) {
+ 		ret = -EINVAL;
+ 		dev_warn_once(iommu->dev,
+-			      "attempt to map address beyond 4GB\n");
++			      "attempt to map address beyond 4GB DRAM\n");
+ 		goto out;
+ 	}
+ 

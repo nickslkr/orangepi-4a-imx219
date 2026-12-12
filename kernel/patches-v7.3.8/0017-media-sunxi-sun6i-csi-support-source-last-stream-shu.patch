@@ -1,0 +1,49 @@
+From 30bdd205e15e2b281ec7fe94131c7eb8605b3280 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sun, 27 Sep 2026 14:08:41 +0300
+Subject: [PATCH] media: sunxi: sun6i-csi: support source-last stream shutdown
+
+---
+ drivers/media/platform/sunxi/sun6i-csi/sun6i_csi.h       | 1 +
+ .../media/platform/sunxi/sun6i-csi/sun6i_csi_bridge.c    | 9 ++++++++-
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi.h b/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi.h
+index df84948d6..a23eaaed7 100644
+--- a/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi.h
++++ b/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi.h
+@@ -118,6 +118,7 @@ struct sun6i_csi_hw_ops {
+ struct sun6i_csi_variant {
+ 	unsigned long                   clock_mod_rate;
+ 	const struct sun6i_csi_hw_ops   *hw_ops;
++	bool                            source_stream_last;
+ };
+ 
+ /* ISP */
+diff --git a/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_bridge.c b/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_bridge.c
+index 55d2a3ca3..9560a30b3 100644
+--- a/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_bridge.c
++++ b/drivers/media/platform/sunxi/sun6i-csi/sun6i_csi_bridge.c
+@@ -494,7 +494,8 @@ static int sun6i_csi_bridge_s_stream(struct v4l2_subdev *subdev, int on)
+ 	}
+ 
+ 	if (!on) {
+-		if (bridge->source_streaming) {
++		if (!csi_dev->variant->source_stream_last &&
++		    bridge->source_streaming) {
+ 			v4l2_subdev_call(source_subdev, video, s_stream, 0);
+ 			bridge->source_streaming = false;
+ 		}
+@@ -555,6 +556,12 @@ disable:
+ 
+ 	ops->bridge_disable(csi_dev);
+ 
++	if (!on && csi_dev->variant->source_stream_last &&
++	    bridge->source_streaming) {
++		v4l2_subdev_call(source_subdev, video, s_stream, 0);
++		bridge->source_streaming = false;
++	}
++
+ 	pm_runtime_put(dev);
+ 
+ 	return ret;

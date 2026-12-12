@@ -1,0 +1,28 @@
+From e97745d7af0e2501918afa18cf417b647c1fa100 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:13:04 +0000
+Subject: [PATCH] clk: sunxi-ng: a523: restore mainline mmc2 parent order
+
+The Armbian 7002 patch moved pll-periph1-600M from mux index 4 to 1. Index 1 selects pll-periph0-800M in hardware, so eMMC ran 4/3 faster than reported.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/clk/sunxi-ng/ccu-sun55i-a523.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/clk/sunxi-ng/ccu-sun55i-a523.c b/drivers/clk/sunxi-ng/ccu-sun55i-a523.c
+index 5dda9a75e..542cfe32b 100644
+--- a/drivers/clk/sunxi-ng/ccu-sun55i-a523.c
++++ b/drivers/clk/sunxi-ng/ccu-sun55i-a523.c
+@@ -684,10 +684,10 @@ static SUNXI_CCU_MP_MUX_GATE_POSTDIV_DUALDIV(mmc1_clk, "mmc1", nand_mmc_parents,
+ 
+ static const struct clk_parent_data mmc2_parents[] = {
+ 	{ .fw_name = "hosc" },
+-	{ .hw = &pll_periph1_600M_clk.hw },
+ 	{ .hw = &pll_periph0_800M_clk.common.hw },
+ 	{ .hw = &pll_periph0_600M_clk.hw },
+ 	{ .hw = &pll_periph1_800M_clk.common.hw },
++	{ .hw = &pll_periph1_600M_clk.hw },
+ };
+ 
+ static SUNXI_CCU_MP_MUX_GATE_POSTDIV_DUALDIV(mmc2_clk, "mmc2", mmc2_parents,

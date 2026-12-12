@@ -1,0 +1,230 @@
+From f3da086478aaae8521ca9ff207e2928aa7f552b0 Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:10:22 +0200
+Subject: [PATCH] media: sunxi: sun6i-mipi-csi2: a523: fix start order and
+ two-lane mode
+
+Power up the D-PHY before the controller on the A523, as the vendor driver
+does, and set the output-number bit only for four lanes. Older SoCs keep their
+order.
+
+Also poll the checksum error flag while streaming and print a summary at
+stream stop. This is a debugging aid.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.c   | 113 ++++++++++++++++--
+ .../sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.h   |  10 ++
+ 2 files changed, 112 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.c b/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.c
+index 5044c11f6..0734e5ea6 100644
+--- a/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.c
++++ b/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.c
+@@ -172,6 +172,41 @@ static int sun6i_a31_mipi_csi2_configure(struct sun6i_mipi_csi2_device *csi2_dev
+ 
+ /* V4L2 Subdev */
+ 
++/* A523 Combo CSI-2 channel 0 interrupt-pending register (W1C). */
++#define SUN55I_A523_CSI2_CH0_INT_PD_REG   0x118
++#define SUN55I_A523_CSI2_CHKSUM_ERR       BIT(11)
++#define SUN55I_A523_CSI2_CRC_POLL_MS      10
++
++static void sun55i_a523_mipi_csi2_crc_poll(struct work_struct *work)
++{
++        struct sun6i_mipi_csi2_device *csi2_dev =
++                container_of(to_delayed_work(work),
++                             struct sun6i_mipi_csi2_device, crc_work);
++        unsigned int status;
++        int ret;
++
++        ret = regmap_read(csi2_dev->regmap,
++                          SUN55I_A523_CSI2_CH0_INT_PD_REG, &status);
++        if (ret) {
++                csi2_dev->crc_read_failures++;
++        } else {
++                csi2_dev->crc_samples++;
++                if (status & SUN55I_A523_CSI2_CHKSUM_ERR) {
++                        csi2_dev->crc_hits++;
++                        /* Never use regmap_update_bits() on a W1C register. */
++                        ret = regmap_write(csi2_dev->regmap,
++                                           SUN55I_A523_CSI2_CH0_INT_PD_REG,
++                                           SUN55I_A523_CSI2_CHKSUM_ERR);
++                        if (ret)
++                                csi2_dev->crc_clear_failures++;
++                }
++        }
++
++        if (READ_ONCE(csi2_dev->crc_running))
++                schedule_delayed_work(&csi2_dev->crc_work,
++                                      msecs_to_jiffies(SUN55I_A523_CSI2_CRC_POLL_MS));
++}
++
+ static int sun6i_mipi_csi2_s_stream(struct v4l2_subdev *subdev, int on)
+ {
+ 	struct sun6i_mipi_csi2_device *csi2_dev = v4l2_get_subdevdata(subdev);
+@@ -265,33 +300,81 @@ static int sun6i_mipi_csi2_s_stream(struct v4l2_subdev *subdev, int on)
+ 		goto error_pm;
+ 	}
+ 
+-	/* Controller */
++	/* T527: power on PHY before enabling CSI-2. */
++	if (csi2_dev->variant->phy_before_controller) {
++		ret = phy_power_on(dphy);
++		if (ret)
++			goto error_pm;
++	}
+ 
+ 	ret = csi2_dev->variant->configure(csi2_dev);
+-	if (ret)
++	if (ret) {
++		if (csi2_dev->variant->phy_before_controller)
++			phy_power_off(dphy);
+ 		goto error_pm;
++	}
+ 
+ 	csi2_dev->variant->enable(csi2_dev);
+ 
+-	/* D-PHY */
+-
+-	ret = phy_power_on(dphy);
+-	if (ret) {
+-		dev_err(dev, "failed to power on MIPI D-PHY\n");
+-		goto error_pm;
++	/* Keep the original order for A31. */
++	if (!csi2_dev->variant->phy_before_controller) {
++		ret = phy_power_on(dphy);
++		if (ret) {
++			dev_err(dev, "failed to power on MIPI D-PHY\n");
++			csi2_dev->variant->disable(csi2_dev);
++			goto error_pm;
++		}
+ 	}
+ 
+ 	/* Source */
+ 
++        /* Clear only the stale CRC flag before starting the sensor. */
++        if (csi2_dev->variant->crc_monitor) {
++                csi2_dev->crc_samples = 0;
++                csi2_dev->crc_hits = 0;
++                csi2_dev->crc_read_failures = 0;
++                csi2_dev->crc_clear_failures = 0;
++                ret = regmap_write(csi2_dev->regmap,
++                                   SUN55I_A523_CSI2_CH0_INT_PD_REG,
++                                   SUN55I_A523_CSI2_CHKSUM_ERR);
++                if (ret)
++                        dev_warn(dev, "failed to clear initial CSI-2 CRC status: %d\n",
++                                 ret);
++        }
++
+ 	ret = v4l2_subdev_call(source_subdev, video, s_stream, 1);
+ 	if (ret && ret != -ENOIOCTLCMD)
+ 		goto disable;
+ 
++        if (csi2_dev->variant->crc_monitor) {
++                WRITE_ONCE(csi2_dev->crc_running, true);
++                schedule_delayed_work(&csi2_dev->crc_work,
++                                      msecs_to_jiffies(SUN55I_A523_CSI2_CRC_POLL_MS));
++        }
++
+ 	return 0;
+ 
+ disable:
+-	phy_power_off(dphy);
+-	csi2_dev->variant->disable(csi2_dev);
++        if (csi2_dev->variant->crc_monitor) {
++                /* Must complete before disabling PHY and runtime PM. */
++                WRITE_ONCE(csi2_dev->crc_running, false);
++                cancel_delayed_work_sync(&csi2_dev->crc_work);
++                if (!on)
++                        dev_info(dev,
++                                 "CSI-2 CRC: flagged polls=%llu/%llu, read errors=%llu, clear errors=%llu (poll %u ms)\n",
++                                 (unsigned long long)csi2_dev->crc_hits,
++                                 (unsigned long long)csi2_dev->crc_samples,
++                                 (unsigned long long)csi2_dev->crc_read_failures,
++                                 (unsigned long long)csi2_dev->crc_clear_failures,
++                                 SUN55I_A523_CSI2_CRC_POLL_MS);
++        }
++	if (csi2_dev->variant->phy_before_controller) {
++	    csi2_dev->variant->disable(csi2_dev);
++	    phy_power_off(dphy);
++	} else {
++	    phy_power_off(dphy);
++	    csi2_dev->variant->disable(csi2_dev);
++	}
+ 
+ 	if (!on && csi2_dev->variant->source_stream_last)
+ 		v4l2_subdev_call(source_subdev, video, s_stream, 0);
+@@ -762,6 +845,9 @@ static int sun6i_mipi_csi2_probe(struct platform_device *platform_dev)
+ 	if (!csi2_dev->variant)
+ 		return -EINVAL;
+ 
++        INIT_DELAYED_WORK(&csi2_dev->crc_work,
++                          sun55i_a523_mipi_csi2_crc_poll);
++
+ 	platform_set_drvdata(platform_dev, csi2_dev);
+ 
+ 	ret = sun6i_mipi_csi2_resources_setup(csi2_dev, platform_dev);
+@@ -785,6 +871,8 @@ static void sun6i_mipi_csi2_remove(struct platform_device *platform_dev)
+ 	struct sun6i_mipi_csi2_device *csi2_dev =
+ 		platform_get_drvdata(platform_dev);
+ 
++        cancel_delayed_work_sync(&csi2_dev->crc_work);
++
+ 	sun6i_mipi_csi2_bridge_cleanup(csi2_dev);
+ 	sun6i_mipi_csi2_resources_cleanup(csi2_dev);
+ }
+@@ -893,7 +981,8 @@ sun55i_a523_mipi_csi2_configure(struct sun6i_mipi_csi2_device *csi2_dev)
+ 			   FIELD_PREP(
+ 				SUN55I_A523_MIPI_CSI2_PORT_CTL_LANE_NUM,
+ 				lanes_count) |
+-			   SUN55I_A523_MIPI_CSI2_PORT_CTL_OUT_NUM);
++			   (lanes_count == 4 ?
++			       SUN55I_A523_MIPI_CSI2_PORT_CTL_OUT_NUM : 0));
+ 
+ 	/*
+ 	 * Match cmb_port_mipi_cfg(): unpack enabled, packet-header
+@@ -944,6 +1033,8 @@ static const struct sun6i_mipi_csi2_variant sun55i_a523_mipi_csi2_variant = {
+ 	.enable			= sun55i_a523_mipi_csi2_enable,
+ 	.disable		= sun55i_a523_mipi_csi2_disable,
+ 	.source_stream_last	= true,
++        .crc_monitor            = true,
++        .phy_before_controller = true,
+ };
+ 
+ static const struct of_device_id sun6i_mipi_csi2_of_match[] = {
+diff --git a/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.h b/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.h
+index 7c24def84..9808173ba 100644
+--- a/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.h
++++ b/drivers/media/platform/sunxi/sun6i-mipi-csi2/sun6i_mipi_csi2.h
+@@ -10,6 +10,8 @@
+ #include <linux/phy/phy.h>
+ #include <linux/regmap.h>
+ #include <linux/reset.h>
++#include <linux/jiffies.h>
++#include <linux/workqueue.h>
+ #include <media/v4l2-device.h>
+ #include <media/v4l2-fwnode.h>
+ 
+@@ -32,6 +34,8 @@ struct sun6i_mipi_csi2_variant {
+ 	bool    has_mod_clock;
+ 	bool    has_reset;
+ 	bool    source_stream_last;
++	bool    crc_monitor;
++	bool    phy_before_controller;
+ };
+ 
+ struct sun6i_mipi_csi2_format {
+@@ -59,6 +63,12 @@ struct sun6i_mipi_csi2_device {
+ 	struct clk			*clock_mod;
+ 	struct reset_control		*reset;
+ 	struct phy			*dphy;
++        struct delayed_work             crc_work;
++        bool crc_running;
++        u64                             crc_samples;
++        u64                             crc_hits;
++        u64                             crc_read_failures;
++        u64                             crc_clear_failures;
+ 
+ 	struct sun6i_mipi_csi2_bridge	bridge;
+ };

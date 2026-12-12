@@ -1,0 +1,25 @@
+From 69d42371b18bb4b7be45379cb46c79575393a5ad Mon Sep 17 00:00:00 2001
+From: Nick Sl <335926735+nickslkr@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:36:05 +0000
+Subject: [PATCH] net: stmmac: return directly when the Maxio PHY init fails
+
+Linux 7.3.7 removed the init_error label.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+index 4825059d5..b559e293c 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -4218,7 +4218,7 @@ static int __stmmac_open(struct net_device *dev,
+ 				netdev_err(priv->dev,
+ 					   "PHY initialization failed: %d\n",
+ 					   ret);
+-				goto init_error;
++				return ret;
+ 			}
+ 		}
+ 	}
