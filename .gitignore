@@ -27,3 +27,9 @@ tmp/
 
 # Local binaries
 imx219_ocl_producer
+userspace/gles/imx219_gles_producer
+userspace/gles/gles_debayer_test
+userspace/camserver/camserver
+userspace/camserver/camserver_test
+tools/h264-tune/h264_tune
+*.h264
