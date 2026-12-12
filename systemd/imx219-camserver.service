@@ -1,0 +1,21 @@
+# orangepi-4a-imx219
+# Never kill -9 this process: a video engine client that dies in the middle of a job can hang the board.
+[Unit]
+Description=IMX219 camera server: MJPEG over HTTP, H.264 over RTP
+Requires=imx219-producer.service
+After=imx219-producer.service
+
+[Service]
+User=@USER@
+SupplementaryGroups=video
+EnvironmentFile=/etc/imx219/camera.env
+Environment=LD_LIBRARY_PATH=@CEDARC@/lib/aarch64-linux-gnu
+ExecStartPre=/usr/local/libexec/imx219/wait-video10.sh
+ExecStart=/usr/local/libexec/imx219/camserver ${JPEG_QUALITY} ${HTTP_PORT} ${H264_KBPS} 5004 ${H264_GOP}
+Restart=always
+RestartSec=2
+TimeoutStartSec=75
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

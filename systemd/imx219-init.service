@@ -1,0 +1,12 @@
+# orangepi-4a-imx219
+[Unit]
+Description=IMX219 sensor and CSI setup
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/imx219/camera.env
+ExecStart=/usr/local/libexec/imx219/imx219-init.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+# orangepi-4a-imx219
+[Unit]
+Description=IMX219 H.264 over WebRTC (MediaMTX)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+ExecStart=/usr/local/libexec/imx219/mediamtx /etc/imx219/mediamtx.yml
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
